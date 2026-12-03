@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Geo Hybrids｜地圖蒐集 × DNA 融合</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#0e1f26;--panel:#16313a;--line:#2b515c;--txt:#e8f1ee;--dim:#8fb0b3;--dna:#f2b84b;--hyb:#a78bfa;--ok:#5fd0a0;--bad:#ef6b6b}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
+#app{display:flex;flex-direction:column;height:100%}
+#top{display:flex;gap:14px;align-items:center;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+#top b{color:var(--dna)}#top label{margin-left:auto;color:var(--dim);font-size:13px}
+#map{flex:1;min-height:200px}
+.mk{font-size:28px;text-align:center;filter:drop-shadow(0 2px 2px #000a)}
+.mk.far{opacity:.5}
+#sheet{background:var(--panel);border-top:1px solid var(--line);max-height:45%;overflow:auto}
+#tabs{display:flex;position:sticky;top:0;background:var(--panel)}
+#tabs button{flex:1;padding:10px;background:none;border:0;color:var(--dim);font:inherit;cursor:pointer;border-bottom:2px solid transparent}
+#tabs button.on{color:var(--txt);border-color:var(--dna)}
+#body{padding:10px 12px}
+.row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.row .e{font-size:26px}.row .i{flex:1}.row small{color:var(--dim)}
+.hy{color:var(--hyb)}
+button.b{background:var(--dna);color:#1b1200;border:0;border-radius:6px;padding:7px 12px;font:inherit;font-weight:600;cursor:pointer}
+button.b:disabled{opacity:.4;cursor:not-allowed}
+button.g{background:none;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:7px 12px;font:inherit;cursor:pointer}
+select{background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:7px;font:inherit;width:100%;margin:4px 0}
+#modal{position:fixed;inset:0;background:#000b;display:none;align-items:center;justify-content:center;z-index:2000;padding:16px}
+#modal.on{display:flex}
+#card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;width:100%;max-width:380px;text-align:center}
+#card .big{font-size:72px;line-height:1.1}
+.bar{position:relative;height:22px;background:var(--bg);border-radius:11px;margin:14px 0;overflow:hidden}
+.zone{position:absolute;top:0;bottom:0;background:var(--ok);opacity:.7}
+.cur{position:absolute;top:2px;bottom:2px;width:6px;margin-left:-3px;background:#fff;border-radius:3px}
+.hp{height:8px;background:var(--bg);border-radius:4px;overflow:hidden;margin:2px 0 8px}
+.hp i{display:block;height:100%;background:var(--ok);transition:width .25s}
+.log{min-height:42px;color:var(--dim);font-size:13px;margin:8px 0}
+.acts{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+@media (prefers-reduced-motion:reduce){.hp i{transition:none}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="top"><span>🧬 DNA <b id="dna">0</b></span><span>🎯 球 <b id="balls">0</b></span><label><input type="checkbox" id="sim"> 模擬移動（點地圖）</label></div>
+  <div id="map"></div>
+  <div id="sheet">
+    <div id="tabs"><button data-t="near" class="on">附近</button><button data-t="mons">收藏</button><button data-t="fuse">融合</button><button data-t="fight">對戰</button></div>
+    <div id="body"></div>
+  </div>
+</div>
+<div id="modal"><div id="card"></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+/* ===== 資料：全部為原創生物，請勿放入任何第三方 IP 素材 ===== */
+const TY={claw:'爪',wing:'翼',shell:'殼'};
+const BEAT={claw:'wing',wing:'shell',shell:'claw'};      // 爪>翼>殼>爪
+const SP=[
+ {n:'Bramblerex',e:'🦖',t:'claw',hp:60,atk:12,w:10,z:.30},
+ {n:'Skyfin',e:'🦅',t:'wing',hp:50,atk:13,w:10,z:.30},
+ {n:'Mossback',e:'🐢',t:'shell',hp:75,atk:9,w:10,z:.30},
+ {n:'Duskclaw',e:'🦎',t:'claw',hp:55,atk:14,w:6,z:.22},
+ {n:'Galewing',e:'🦇',t:'wing',hp:52,atk:15,w:6,z:.22},
+ {n:'Stonehide',e:'🦏',t:'shell',hp:90,atk:11,w:6,z:.22},
+ {n:'Emberfang',e:'🐊',t:'claw',hp:70,atk:18,w:2,z:.14},
+ {n:'Tidecrown',e:'🐉',t:'wing',hp:80,atk:19,w:1,z:.10}
+];
+const $=s=>document.querySelector(s);
+const rnd=(a,b)=>a+Math.random()*(b-a);
+
+/* ===== 存檔（localStorage）===== */
+const fresh=()=>({dna:10,balls:8,mons:[],id:1});
+let S;try{S=JSON.parse(localStorage.getItem('geo_hybrids_v1'))||fresh()}catch(e){S=fresh()}
+const save=()=>{try{localStorage.setItem('geo_hybrids_v1',JSON.stringify(S))}catch(e){}};
+const hpOf=m=>Math.round(m.hp*(1+.1*(m.lv-1)));
+const atkOf=m=>Math.round(m.atk*(1+.1*(m.lv-1)));
+const label=m=>`${m.e} ${m.name} Lv${m.lv}`;
+
+/* ===== 地圖與定位 ===== */
+let pos=null,first=true,spawns=[];
+const map=L.map('map',{zoomControl:false}).setView([25.033,121.5654],17);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+const me=L.circleMarker([25.033,121.5654],{radius:8,color:'#fff',weight:3,fillColor:'#4aa3ff',fillOpacity:1}).addTo(map);
+
+function setPos(ll){
+  pos=ll;me.setLatLng(ll);
+  if(first){first=false;map.setView(ll,17);while(spawns.length<8)addSpawn();}
+  spawns=spawns.filter(s=>{if(map.distance(ll,s.ll)>450){map.removeLayer(s.mk);return false}return true});
+  while(spawns.length<8)addSpawn();
+  renderMarkers();if(tab==='near')render();
+}
+if(navigator.geolocation){
+  navigator.geolocation.watchPosition(p=>{if(!$('#sim').checked)setPos([p.coords.latitude,p.coords.longitude])},
+    ()=>{if(first)setPos([25.033,121.5654])},{enableHighAccuracy:true});
+}else setPos([25.033,121.5654]);
+setTimeout(()=>{if(first)setPos([25.033,121.5654])},4000);
+map.on('click',e=>{if($('#sim').checked)setPos([e.latlng.lat,e.latlng.lng])});
+
+function pick(){const tot=SP.reduce((a,s)=>a+s.w,0);let r=Math.random()*tot;for(const s of SP){if((r-=s.w)<0)return s}return SP[0]}
+function addSpawn(){
+  const sp=pick(),d=rnd(30,220),a=rnd(0,6.283);
+  const ll=[pos[0]+d*Math.cos(a)/111320,pos[1]+d*Math.sin(a)/(111320*Math.cos(pos[0]*Math.PI/180))];
+  const mk=L.marker(ll,{icon:L.divIcon({className:'',html:`<div class="mk">${sp.e}</div>`,iconSize:[32,32]})}).addTo(map);
+  const s={sp,ll,mk,dna:true};mk.on('click',()=>tryEnc(s));spawns.push(s);
+}
+function renderMarkers(){spawns.forEach(s=>{const near=map.distance(pos,s.ll)<=60;s.mk.getElement()&&s.mk.getElement().firstChild.classList.toggle('far',!near)})}
+function tryEnc(s){
+  const d=Math.round(map.distance(pos,s.ll));
+  if(d>60){alert(`距離 ${d} 公尺，需在 60 公尺內才能遭遇。`);return}
+  openEnc(s);
+}
+
+/* ===== 介面 ===== */
+let tab='near',selA=null,selB=null,fighter=null;
+function hud(){$('#dna').textContent=S.dna;$('#balls').textContent=S.balls}
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));tab=b.dataset.t;render()});
+function render(){
+  hud();const B=$('#body');
+  if(tab==='near'){
+    if(!pos){B.innerHTML='定位中…';return}
+    const l=spawns.map(s=>({s,d:Math.round(map.distance(pos,s.ll))})).sort((a,b)=>a.d-b.d);
+    B.innerHTML=l.map((o,i)=>`<div class="row"><span class="e">${o.s.sp.e}</span><div class="i">${o.s.sp.n}<br><small>${TY[o.s.sp.t]}系・${o.d} 公尺</small></div><button class="b" data-i="${i}" ${o.d>60?'disabled':''}>遭遇</button></div>`).join('')||'附近沒有生物，換個地方走走。';
+    B.querySelectorAll('button').forEach(b=>b.onclick=()=>tryEnc(l[b.dataset.i].s));
+  }else if(tab==='mons'){
+    B.innerHTML=S.mons.length?S.mons.map(m=>`<div class="row"><span class="e">${m.e}</span><div class="i ${m.hyb?'hy':''}">${m.name} Lv${m.lv}<br><small>${TY[m.t]}系・HP ${hpOf(m)}・攻 ${atkOf(m)}</small></div><button class="g" data-id="${m.id}">升級 ${5*m.lv} DNA</button></div>`).join(''):'還沒有生物。到「附近」遭遇並捕捉吧。';
+    B.querySelectorAll('button').forEach(b=>b.onclick=()=>{const m=S.mons.find(x=>x.id==b.dataset.id),c=5*m.lv;
+      if(S.dna<c){alert('DNA 不足');return}S.dna-=c;m.lv++;save();render()});
+  }else if(tab==='fuse'){
+    const o=S.mons.map(m=>`<option value="${m.id}">${label(m)}</option>`).join('');
+    B.innerHTML=S.mons.length<2?'需要至少 2 隻生物才能融合。':`<div>融合會消耗兩隻親代與 20 DNA，產生屬性、數值混合的雜交種。</div>
+      <select id="fa">${o}</select><select id="fb">${o}</select>
+      <button class="b" id="go">融合（20 DNA）</button>`;
+    if(S.mons.length>=2){$('#fb').selectedIndex=1;$('#go').onclick=fuse}
+  }else{
+    const o=S.mons.map(m=>`<option value="${m.id}">${label(m)}</option>`).join('');
+    B.innerHTML=S.mons.length?`<div>選擇出戰生物，挑戰野生對手，勝利可得 DNA。</div><select id="fs">${o}</select><button class="b" id="go">開始對戰</button>`:'先捕捉一隻生物再來對戰。';
+    if(S.mons.length)$('#go').onclick=()=>startFight(S.mons.find(m=>m.id==$('#fs').value));
+  }
+}
+function fuse(){
+  const a=S.mons.find(m=>m.id==$('#fa').value),b=S.mons.find(m=>m.id==$('#fb').value);
+  if(a===b){alert('請選兩隻不同的生物');return}
+  if(S.dna<20){alert('DNA 不足（需要 20）');return}
+  S.dna-=20;S.mons=S.mons.filter(m=>m!==a&&m!==b);
+  const h={id:S.id++,hyb:true,lv:Math.max(1,Math.round((a.lv+b.lv)/2)),
+    name:a.name.slice(0,Math.ceil(a.name.length/2))+b.name.slice(Math.floor(b.name.length/2)).toLowerCase(),
+    e:a.e+b.e,t:Math.random()<.5?a.t:b.t,
+    hp:Math.round((a.hp+b.hp)/2*1.25),atk:Math.round((a.atk+b.atk)/2*1.25)};
+  S.mons.push(h);save();alert(`融合成功：${h.name}（${TY[h.t]}系）`);render();
+}
+
+/* ===== 遭遇與捕捉 ===== */
+let raf=null;
+const modal=$('#modal'),card=$('#card');
+function closeM(){cancelAnimationFrame(raf);modal.classList.remove('on');render()}
+function openEnc(s){
+  const zw=s.sp.z*100,zl=rnd(10,90-zw);let t=0;
+  card.innerHTML=`<div class="big">${s.sp.e}</div><h3>${s.sp.n}</h3><small>${TY[s.sp.t]}系</small>
+    <div class="bar"><div class="zone" style="left:${zl}%;width:${zw}%"></div><div class="cur" id="cur"></div></div>
+    <div class="log" id="lg">在綠色區間內按下「投球」。</div>
+    <div class="acts"><button class="g" id="d" ${s.dna?'':'disabled'}>採集 DNA</button><button class="b" id="th">投球 (${S.balls})</button><button class="g" id="x">離開</button></div>`;
+  modal.classList.add('on');
+  const cur=$('#cur'),lg=$('#lg');let p=0;
+  (function loop(ts){t=ts/1000;p=50+50*Math.sin(t*3.2);cur.style.left=p+'%';raf=requestAnimationFrame(loop)})(0);
+  $('#x').onclick=closeM;
+  $('#d').onclick=()=>{const n=Math.floor(rnd(2,6));S.dna+=n;s.dna=false;$('#d').disabled=true;lg.textContent=`採集到 ${n} DNA。`;save();hud()};
+  $('#th').onclick=()=>{
+    if(S.balls<1){lg.textContent='沒有球了，過一會會自動補充。';return}
+    S.balls--;hud();
+    if(p>=zl&&p<=zl+zw){
+      S.mons.push({id:S.id++,name:s.sp.n,e:s.sp.e,t:s.sp.t,hp:s.sp.hp,atk:s.sp.atk,lv:1,hyb:false});
+      map.removeLayer(s.mk);spawns=spawns.filter(x=>x!==s);addSpawn();save();
+      lg.textContent='捕捉成功！';$('#th').disabled=true;setTimeout(closeM,900);
+    }else if(Math.random()<.3){
+      map.removeLayer(s.mk);spawns=spawns.filter(x=>x!==s);addSpawn();save();
+      lg.textContent='沒投中，生物逃走了。';setTimeout(closeM,900);
+    }else{lg.textContent='沒投中，再試一次。';save()}
+  };
+}
+setInterval(()=>{if(S.balls<10){S.balls++;save();hud()}},20000);
+
+/* ===== 回合制對戰 ===== */
+function startFight(m){
+  const sp=pick(),lv=Math.max(1,m.lv+Math.floor(rnd(-1,2)));
+  const en={name:sp.n,e:sp.e,t:sp.t,hp:sp.hp,atk:sp.atk,lv};
+  const st={me:hpOf(m),meMax:hpOf(m),en:hpOf(en),enMax:hpOf(en),guard:false,over:false};
+  const mult=(a,b)=>BEAT[a]===b?1.5:BEAT[b]===a?.67:1;
+  const dmg=(x,y)=>Math.max(1,Math.round(atkOf(x)*mult(x.t,y.t)*rnd(.85,1.15)));
+  card.innerHTML=`<div id="bf"></div><div class="log" id="lg"></div><div class="acts"><button class="b" id="at">攻擊</button><button class="g" id="gd">防禦</button><button class="g" id="x">逃跑</button></div>`;
+  modal.classList.add('on');
+  const draw=msg=>{$('#bf').innerHTML=`<div>${en.e} ${en.name} Lv${en.lv}（${TY[en.t]}）<div class="hp"><i style="width:${st.en/st.enMax*100}%"></i></div></div>
+    <div>${m.e} ${m.name} Lv${m.lv}（${TY[m.t]}）<div class="hp"><i style="width:${st.me/st.meMax*100}%"></i></div></div>`;
+    if(msg)$('#lg').textContent=msg};
+  draw(`遭遇野生 ${en.name}！${mult(m.t,en.t)>1?'屬性有利。':mult(m.t,en.t)<1?'屬性不利。':''}`);
+  const end=(win)=>{st.over=true;$('#at').disabled=$('#gd').disabled=true;
+    if(win){const n=Math.floor(rnd(4,9))+en.lv;S.dna+=n;save();draw(`勝利！獲得 ${n} DNA。`)}else draw('戰敗了，生物已恢復體力。');
+    setTimeout(closeM,1300)};
+  const enemyTurn=()=>{let d=dmg(en,m);if(st.guard)d=Math.ceil(d/2);st.guard=false;st.me=Math.max(0,st.me-d);
+    draw(`${en.name} 反擊，造成 ${d} 傷害。`);if(st.me<=0)end(false)};
+  $('#at').onclick=()=>{if(st.over)return;const d=dmg(m,en);st.en=Math.max(0,st.en-d);draw(`你造成 ${d} 傷害。`);
+    if(st.en<=0)end(true);else setTimeout(enemyTurn,500)};
+  $('#gd').onclick=()=>{if(st.over)return;st.guard=true;draw('擺出防禦姿態，下次受到的傷害減半。');setTimeout(enemyTurn,500)};
+  $('#x').onclick=closeM;
+}
+render();
+</script>
+</body>
+</html>
