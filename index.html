@@ -16,7 +16,7 @@ html,body{height:100%;margin:0;background:var(--bg);color:var(--txt);font:15px/1
 .mk{width:46px;height:46px;transition:opacity .2s}.mk.far{opacity:.45}
 #sheet{background:var(--panel);border-top:1px solid var(--line);max-height:48%;overflow:auto}
 #tabs{display:flex;position:sticky;top:0;background:var(--panel);z-index:2}
-#tabs button{flex:1;padding:10px;background:none;border:0;color:var(--dim);font:inherit;cursor:pointer;border-bottom:2px solid transparent}
+#tabs button{flex:1;padding:10px 2px;font-size:14px;background:none;border:0;color:var(--dim);font:inherit;cursor:pointer;border-bottom:2px solid transparent}
 #tabs button.on{color:var(--txt);border-color:var(--dna)}
 #body{padding:6px 12px 12px}
 .row{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
@@ -28,6 +28,9 @@ html,body{height:100%;margin:0;background:var(--bg);color:var(--txt);font:15px/1
 .ghost{background:none;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:7px 12px;font:inherit;cursor:pointer}
 .ty{display:inline-block;padding:0 8px;border-radius:9px;background:var(--c);color:#111;font-size:12px;font-weight:700;margin-right:3px}
 .dim2{color:var(--dim);font-size:12px}
+.story{text-align:left}.story p{margin:10px 0;line-height:1.7}.who{color:var(--dna)}
+.c2{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;margin:6px 0}
+.howto{text-align:left;font-size:14px;max-height:62vh;overflow:auto}.howto li{margin:5px 0}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#000d;color:#fff;padding:9px 16px;border-radius:20px;z-index:3000;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90%;text-align:center}
 #toast.on{opacity:1}
 .log.big{max-height:110px;overflow:auto;text-align:left;font-size:12px}
@@ -53,10 +56,10 @@ button.ty.sel{outline:2px solid #fff}button.ty:disabled{opacity:.25;cursor:not-a
 </head>
 <body>
 <div id="app">
-  <div id="top"><span>🧬 DNA <b id="dna">0</b></span><span>🎯 球 <b id="balls">0</b></span><label><input type="checkbox" id="sim"> 模擬移動（點地圖）</label></div>
+  <div id="top"><span>🧬 DNA <b id="dna">0</b></span><span>🎯 球 <b id="balls">0</b></span><label><input type="checkbox" id="sim"> 模擬移動（點地圖）</label><button class="ghost" id="help" style="padding:2px 9px" title="操作方法">❓</button></div>
   <div id="map"></div>
   <div id="sheet">
-    <div id="tabs"><button data-t="near" class="on">附近</button><button data-t="mons">收藏</button><button data-t="fuse">融合</button><button data-t="fight">對戰</button><button data-t="raid">團體戰</button></div>
+    <div id="tabs"><button data-t="near" class="on">附近</button><button data-t="mons">收藏</button><button data-t="fuse">融合</button><button data-t="fight">對戰</button><button data-t="raid">團體戰</button><button data-t="story">故事</button></div>
     <div id="body"></div>
   </div>
 </div>
@@ -158,7 +161,11 @@ const vary=g=>Object.assign({},g,{h:(g.h+rnd(-12,12)+360)%360});
 /* ===== 存檔 ===== */
 const fresh=()=>({dna:10,balls:8,mons:[],id:1});
 let S;try{S=JSON.parse(localStorage.getItem('geo_hybrids_v3'))||fresh()}catch(e){S=fresh()}
-S.fuseCount=S.fuseCount||0;S.tickets=S.tickets||0;
+S.fuseCount=S.fuseCount||0;
+if(!S.tix||typeof S.tix!=='object'){const t=S.tickets||0;S.tix={10:t,20:t,30:t}}   // 融合獎勵機會：Lv10 / 20 / 30 各自獨立
+delete S.tickets;S.ach=S.ach||{};S.story=S.story||{ch:0,prologue:0};
+if(!S.stats){S.stats={caught:S.mons.length,harvest:0,fightWins:0,awakened:0,perfect:0,wildHyb:0,raidWins:{10:0,20:0,30:0}};
+  S.mons.filter(m=>m.raid).forEach(m=>{if(S.stats.raidWins[m.lv]!=null)S.stats.raidWins[m.lv]++})}
 const save=()=>{try{localStorage.setItem('geo_hybrids_v3',JSON.stringify(S))}catch(e){}};
 const hpOf=m=>Math.round(m.hp*(1+.1*(m.lv-1)));
 const atkOf=m=>Math.round(m.atk*(1+.1*(m.lv-1)));
@@ -217,20 +224,22 @@ function render(){
     B.querySelectorAll('button').forEach(b=>b.onclick=()=>tryEnc(l[b.dataset.i].s));
   }else if(tab==='mons'){
     B.innerHTML=S.mons.length?S.mons.map(m=>row(m,`${m.t.length<3?`<button class="ghost" data-a="${m.id}">覺醒 10</button>`:''}<button class="ghost" data-u="${m.id}">升級 ${5*m.lv}</button><button class="ghost" data-d="${m.id}" title="下載 SVG">SVG</button>`)).join(''):'<div class="hint">還沒有生物。到「附近」遭遇並捕捉吧。</div>';
-    B.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>{const m=S.mons.find(x=>x.id==b.dataset.u),c=5*m.lv;if(S.dna<c){say('DNA 不足');return}S.dna-=c;m.lv++;save();render()});
+    B.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>{const m=S.mons.find(x=>x.id==b.dataset.u),c=5*m.lv;if(S.dna<c){say('DNA 不足');return}S.dna-=c;m.lv++;save();render();checkProgress()});
     B.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>dl(S.mons.find(x=>x.id==b.dataset.d)));
     B.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>awaken(S.mons.find(x=>x.id==b.dataset.a)));
   }else if(tab==='fuse'){
     fsel=fsel.filter(id=>S.mons.some(m=>m.id===id));
     B.innerHTML=`<div class="hint">點選 2 隻生物，接著自選雜交種的三種屬性並抽選（消耗 20 DNA，親代消失）。</div><button class="btn" id="go" ${fsel.length==2?'':'disabled'}>融合</button>`;
     if(S.mons.length<2)B.innerHTML='<div class="hint">需要至少 2 隻生物才能融合。</div>';else{selList(fsel,2);$('#go').onclick=fuse}
+  }else if(tab==='story'){
+    renderStory(B);
   }else if(tab==='raid'){
     const T=rtier,TR=RAID.tiers[T],bs=dailyBoss(T),left=raidLeft(T);
     rsel=rsel.filter(id=>S.mons.some(m=>m.id===id));
     const ch=rsel.map(id=>S.mons.find(m=>m.id===id)),ok=ch.length===4&&new Set(ch.map(m=>m.name)).size===4;
-    B.innerHTML=`<div class="acts" id="tiers">${[10,20,30].map(t=>`<button class="${t===T?'btn':'ghost'}" data-tier="${t}">Lv${t} 團體戰（今日 ${dailyLeft(t)}）</button>`).join('')}</div>
-      <div class="row"><span class="th" style="width:96px">${svg(bs.g,96)}</span><div class="i"><b>${RAID.title[T]} ${bs.sp.n}</b><br><small>${chips(bs.t)} HP ${TR.hp}・攻 ${TR.atk}</small><br><small class="dim2">${defsum(bs.t)}</small></div></div>
-      <div class="hint">帶 4 種不同的生物（名稱不可重複）圍攻 Boss，${RAID.rounds} 回合內擊倒即勝利，可獲得 <b>Lv${T}</b>、擁有三種屬性的 Boss 生物與 ${TR.dna} DNA。建議隊伍等級約 Lv${TR.rec}。每個難度每天各 ${RAID.perDay} 次（此難度今日剩 <b>${dailyLeft(T)}</b> 次）。另外<b>每融合 3 隻</b>可獲得 1 次機會，Lv10 / 20 / 30 都能用（今日次數用完才會動用）。目前累積 <b>${S.tickets||0}</b> 次，再融合 ${3-(S.fuseCount||0)%3} 隻可再得 1 次。</div>
+    B.innerHTML=`<div class="acts" id="tiers">${[10,20,30].map(t=>`<button class="${t===T?'btn':'ghost'}" data-tier="${t}">Lv${t} 團體戰（今日 ${dailyLeft(t)}＋獎勵 ${S.tix[t]}）</button>`).join('')}</div>
+      <div class="row"><span class="th" style="width:96px">${svg(bs.g,96)}</span><div class="i"><b>${RAID.title[T]} ${bs.sp.n}</b> <small class="dim2">${RAID.sub[T]}</small><br><small>${chips(bs.t)} HP ${TR.hp}・攻 ${TR.atk}</small><br><small class="dim2">${defsum(bs.t)}</small></div></div>
+      <div class="hint">帶 4 種不同的生物（名稱不可重複）圍攻 Boss，${RAID.rounds} 回合內擊倒即勝利，可獲得 <b>Lv${T}</b>、擁有三種屬性的 Boss 生物與 ${TR.dna} DNA。建議隊伍等級約 Lv${TR.rec}。每個難度每天各 ${RAID.perDay} 次（此難度今日剩 <b>${dailyLeft(T)}</b> 次）。另外<b>每融合 3 隻</b>，Lv10 / 20 / 30 各得 1 次獎勵機會（今日次數用完才會動用）。目前獎勵機會：Lv10 <b>${S.tix[10]}</b>・Lv20 <b>${S.tix[20]}</b>・Lv30 <b>${S.tix[30]}</b>；再融合 ${3-(S.fuseCount||0)%3} 隻可再得一輪。</div>
       <button class="btn" id="go" ${ok&&left>0?'':'disabled'}>出戰 Lv${T}（已選 ${ch.length}/4）</button>`;
     if(ch.length===4&&!ok)B.insertAdjacentHTML('beforeend','<div class="hint" style="color:#ef6b6b">有名稱重複的生物，請換成 4 種不同的。</div>');
     B.querySelectorAll('[data-tier]').forEach(b=>b.onclick=()=>{rtier=+b.dataset.tier;render()});
@@ -282,7 +291,7 @@ function typeGacha({fill,fixed=[],aff=[],title,done}){
   function ui(){
     if(final){
       card.innerHTML=`<h3>${title}</h3>${fixed.length?`<div class="hint">原有：${chips(fixed)}</div>`:''}`+final.map((f,k)=>`<div class="hint">位置 ${k+1}：${chips([f.t])} ${f.pick?'自選命中':'隨機決定'}</div>`).join('')+`<div class="acts"><button class="btn" id="ok">確定</button></div>`;
-      $('#ok').onclick=()=>done([...fixed,...final.map(f=>f.t)]);return;
+      $('#ok').onclick=()=>done([...fixed,...final.map(f=>f.t)],final.every(f=>f.pick));return;
     }
     const slots=want.map((w,i)=>got[i]?`<div class="hint">位置 ${i+1}：🔒 ${chips([got[i]])} 已命中</div>`:
       `<div class="hint">位置 ${i+1}：${TK.map(t=>`<button class="ty ${w===t?'sel':''}" style="--c:${TC[t]}" data-i="${i}" data-t="${t}" ${taken(i).includes(t)?'disabled':''}>${TN[t]} ${Math.round(pr(t)*100)}%</button>`).join('')}</div>`).join('');
@@ -302,12 +311,12 @@ function typeGacha({fill,fixed=[],aff=[],title,done}){
 function awaken(m){
   if(S.dna<10){say('DNA 不足（需要 10）');return}
   typeGacha({fill:3-m.t.length,fixed:m.t,title:`${m.name}・屬性覺醒（10 DNA）`,done:t=>{
-    if(S.dna<10){say('DNA 不足');closeM();return}S.dna-=10;m.t=t;save();closeM()}});
+    if(S.dna<10){say('DNA 不足');closeM();return}S.dna-=10;m.t=t;S.stats.awakened++;save();checkProgress();closeM()}});
 }
 function fuse(){
   const [a,b]=fsel.map(id=>S.mons.find(m=>m.id===id));
   if(S.dna<20){say('DNA 不足（需要 20）');return}
-  typeGacha({fill:3,aff:[...a.t,...b.t],title:'融合：自選三種屬性（20 DNA）',done:t=>{
+  typeGacha({fill:3,aff:[...a.t,...b.t],title:'融合：自選三種屬性（20 DNA）',done:(t,perfect)=>{
     if(S.dna<20){say('DNA 不足');closeM();return}
     S.dna-=20;S.mons=S.mons.filter(m=>m!==a&&m!==b);
     const cap=s=>s[0].toUpperCase()+s.slice(1).toLowerCase();
@@ -315,9 +324,10 @@ function fuse(){
       t,lv:Math.max(1,Math.round((a.lv+b.lv)/2)),
       hp:Math.round((a.hp+b.hp)/2*1.25),atk:Math.round((a.atk+b.atk)/2*1.25),g:mixGenes(a.g,b.g)};
     S.mons.push(h);fsel=[];S.fuseCount=(S.fuseCount||0)+1;let bonus;
-    if(S.fuseCount%3===0){S.tickets=(S.tickets||0)+1;bonus='🎟 融合滿 3 隻，獲得 1 次團體戰機會（Lv10 / 20 / 30 皆可使用）！';say('獲得 1 次團體戰機會！')}
+    if(S.fuseCount%3===0){[10,20,30].forEach(t=>S.tix[t]++);bonus='🎟 融合滿 3 隻！Lv10、Lv20、Lv30 團體戰各獲得 1 次機會！';say('Lv10 / 20 / 30 團體戰各 +1 次')}
     else bonus=`再融合 ${3-S.fuseCount%3} 隻，可獲得 1 次團體戰機會。`;
-    save();
+    if(perfect)S.stats.perfect++;
+    save();checkProgress();
     card.innerHTML=`<div class="reveal">${svg(h.g,220)}</div><h3 class="hy">${h.name}</h3><div>${chips(h.t)}</div><small>HP ${hpOf(h)}・攻 ${atkOf(h)}</small>
       <div class="hint dim2">${defsum(h.t)}</div><div class="hint">融合成功！擁有三種屬性，抗性倍率相乘計算。</div><div class="hint dim2">${bonus}</div><div class="acts"><button class="ghost" id="dl">下載 SVG</button><button class="btn" id="x">收下</button></div>`;
     $('#dl').onclick=()=>dl(h);$('#x').onclick=closeM;}});
@@ -325,7 +335,7 @@ function fuse(){
 
 /* ===== 遭遇與捕捉 ===== */
 let raf=null;const modal=$('#modal'),card=$('#card');
-function closeM(){cancelAnimationFrame(raf);modal.classList.remove('on');render()}
+function closeM(){cancelAnimationFrame(raf);modal.classList.remove('on');render();if(storyQ.length)flushStory()}
 function openEnc(s){
   const zw=s.sp.z*100,zl=rnd(10,90-zw);
   card.innerHTML=`${svg(s.g,170)}<h3 class="${s.sp.hyb?'hy':''}">${s.sp.n}${s.sp.hyb?'・已融合':''}</h3><div>${chips(s.sp.t)}</div><small class="dim2">${defsum(s.sp.t)}</small>
@@ -336,13 +346,13 @@ function openEnc(s){
   const cur=$('#cur'),lg=$('#lg');let p=0;
   (function loop(ts){p=50+50*Math.sin(ts/1000*3.2);cur.style.left=p+'%';raf=requestAnimationFrame(loop)})(0);
   $('#x').onclick=closeM;
-  $('#d').onclick=()=>{const n=Math.floor(rnd(2,6));S.dna+=n;s.dna=false;$('#d').disabled=true;lg.textContent=`採集到 ${n} DNA。`;save();hud()};
+  $('#d').onclick=()=>{const n=Math.floor(rnd(2,6));S.dna+=n;s.dna=false;S.stats.harvest++;$('#d').disabled=true;lg.textContent=`採集到 ${n} DNA。`;save();hud();checkProgress()};
   $('#th').onclick=()=>{
     if(S.balls<1){lg.textContent='沒有球了，過一會會自動補充。';return}
     S.balls--;hud();$('#th').textContent=`投球 (${S.balls})`;
     if(p>=zl&&p<=zl+zw){
       S.mons.push({id:S.id++,name:s.sp.n,t:[...s.sp.t],hp:s.sp.hp,atk:s.sp.atk,lv:1,hyb:!!s.sp.hyb,g:s.g});
-      dropSpawn(s);save();lg.textContent='捕捉成功！';$('#th').disabled=true;setTimeout(closeM,900);
+      S.stats.caught++;if(s.sp.hyb)S.stats.wildHyb++;dropSpawn(s);save();checkProgress();lg.textContent='捕捉成功！';$('#th').disabled=true;setTimeout(closeM,900);
     }else if(Math.random()<.3){dropSpawn(s);save();lg.textContent='沒投中，生物逃走了。';setTimeout(closeM,900)}
     else{lg.textContent='沒投中，再試一次。';save()}
   };
@@ -365,7 +375,7 @@ function startFight(m){
     if(msg)$('#lg').textContent=msg};
   draw(`遭遇野生${sp.hyb?'的已融合生物':''} ${en.name}！按鈕上的倍率是對它的屬性效果。`);
   const end=win=>{st.over=true;btns().forEach(b=>b.disabled=true);
-    if(win){const n=Math.floor(rnd(4,9))+en.lv+(sp.hyb?6:0);S.dna+=n;save();draw(`勝利！獲得 ${n} DNA。${sp.hyb?'（已融合的對手，額外獎勵）':''}`)}else draw('戰敗了，生物已恢復體力。');
+    if(win){const n=Math.floor(rnd(4,9))+en.lv+(sp.hyb?6:0);S.dna+=n;S.stats.fightWins++;save();checkProgress();draw(`勝利！獲得 ${n} DNA。${sp.hyb?'（已融合的對手，額外獎勵）':''}`)}else draw('戰敗了，生物已恢復體力。');
     setTimeout(closeM,1300)};
   const enemyTurn=()=>{
     const mt=en.t.slice().sort((a,b)=>mult(b,m.t)-mult(a,m.t))[0],r=hit(en,mt,m);
@@ -381,7 +391,7 @@ function startFight(m){
    一人帶 4 種不同的生物圍攻 1 隻強大的 Boss；Lv10 / Lv20 / Lv30 三種難度，每種每天各 2 次。
    Boss 與其三種屬性由「日期 + 難度」決定（當天固定）。
    勝利獎勵：該難度等級、擁有三種屬性的 Boss 生物。可在 RAID 調整數值。 */
-const RAID={perDay:2,rounds:8,title:{10:'Alpha',20:'Elder',30:'Primal'},
+const RAID={perDay:2,rounds:8,title:{10:'Alpha',20:'Elder',30:'Primal'},sub:{10:'裂隙的看門者',20:'吞噬基因的長者',30:'裂隙的源頭'},
   tiers:{10:{hp:480,atk:18,mul:1.3,dna:30,lose:5,rec:5},
          20:{hp:850,atk:32,mul:1.5,dna:60,lose:10,rec:15},
          30:{hp:1200,atk:45,mul:1.7,dna:100,lose:15,rec:25}}};
@@ -402,16 +412,16 @@ function raidState(){
   return S.raid;
 }
 const dailyLeft=T=>RAID.perDay-raidState().used[T];
-const raidLeft=T=>dailyLeft(T)+(S.tickets||0);      // 今日次數 + 融合獎勵機會
+const raidLeft=T=>dailyLeft(T)+S.tix[T];      // 今日次數 + 融合獎勵機會
 function startRaid(squad,T){
   const B=dailyBoss(T);
   if(raidLeft(T)<1)return;
-  ask(`開始 Lv${T} 團體戰？會消耗 1 次機會（先用此難度今日次數 ${dailyLeft(T)} 次，用完才用融合獎勵機會 ${S.tickets||0} 次），中途撤退也算一次。`,()=>runRaid(squad,B,T));
+  ask(`開始 Lv${T} 團體戰？會消耗 1 次機會（先用此難度今日次數 ${dailyLeft(T)} 次，用完才用 Lv${T} 的融合獎勵機會 ${S.tix[T]} 次），中途撤退也算一次。`,()=>runRaid(squad,B,T));
 }
 function runRaid(squad,B,T){
   const TR=RAID.tiers[T];
   if(raidLeft(T)<1)return;
-  if(dailyLeft(T)>0)raidState().used[T]++;else S.tickets--;     // 先用今日次數，用完才動用融合獎勵機會
+  if(dailyLeft(T)>0)raidState().used[T]++;else S.tix[T]--;     // 先用今日次數，用完才動用融合獎勵機會
   save();
   const tm=squad.map(m=>({m,hp:hpOf(m),max:hpOf(m)})),bo={hp:TR.hp,max:TR.hp};
   const best=(ts,vs)=>ts.slice().sort((a,b)=>mult(b,vs)-mult(a,vs))[0];
@@ -420,13 +430,13 @@ function runRaid(squad,B,T){
   const fin=(win,msg)=>{
     if(win){
       const sp=B.sp,r={id:S.id++,name:sp.n,t:[...B.t],hp:Math.round(sp.hp*TR.mul),atk:Math.round(sp.atk*TR.mul),lv:T,hyb:false,raid:true,g:Object.assign({},B.g)};
-      S.mons.push(r);S.dna+=TR.dna;save();
+      S.mons.push(r);S.dna+=TR.dna;S.stats.raidWins[T]++;save();checkProgress();
       card.innerHTML=`<div class="reveal">${svg(r.g,220)}</div><h3 class="hy">★${r.name} Lv${r.lv}</h3><div>${chips(r.t)}</div><small>HP ${hpOf(r)}・攻 ${atkOf(r)}</small>
         <div class="hint dim2">${defsum(r.t)}</div><div class="hint">擊倒 Boss！獲得 Lv${r.lv} 的三屬性生物與 ${TR.dna} DNA。</div><div class="acts"><button class="ghost" id="dl">下載 SVG</button><button class="btn" id="x">收下</button></div>`;
       $('#dl').onclick=()=>dl(r);$('#x').onclick=closeM;
     }else{
       S.dna+=TR.lose;save();
-      card.innerHTML=`<h3>挑戰失敗</h3><div class="hint">${msg}</div><div class="hint">獲得安慰獎 ${TR.lose} DNA。Lv${T} 今日剩 ${dailyLeft(T)} 次，融合獎勵機會 ${S.tickets||0} 次，換個隊伍再來吧。</div><div class="acts"><button class="btn" id="x">關閉</button></div>`;
+      card.innerHTML=`<h3>挑戰失敗</h3><div class="hint">${msg}</div><div class="hint">獲得安慰獎 ${TR.lose} DNA。Lv${T} 今日剩 ${dailyLeft(T)} 次，Lv${T} 融合獎勵機會 ${S.tix[T]} 次，換個隊伍再來吧。</div><div class="acts"><button class="btn" id="x">關閉</button></div>`;
       $('#x').onclick=closeM;
     }
   };
@@ -455,7 +465,94 @@ function runRaid(squad,B,T){
   }
   modal.classList.add('on');ui();
 }
+/* =====================================================================
+   故事、成就與操作說明
+   主線 8 章（依進度自動推進）＋ 序章 ＋ 終章；成就另計。所有人物與劇情皆為原創。
+   ===================================================================== */
+let storyQ=[];
+const ownedTypes=()=>new Set(S.mons.flatMap(m=>m.t)).size;
+const maxLv=()=>S.mons.reduce((a,m)=>Math.max(a,m.lv),0);
+const M=t=>({w:'Mira 博士',t}),N=t=>({w:'旁白',t});
+const PROLOGUE=[
+  N('三年前，天空裂開了一道看不見的縫——人們叫它「裂隙」。從那天起，地圖上開始出現不屬於這個世界的生物。'),
+  M('歡迎加入 Helix 觀測站，新來的採樣員。你的任務很單純：走出去、採集 DNA、記錄每一種生物。'),
+  M('但光是收集，封不住裂隙。我們需要「融合」——把不同的基因織在一起，創造出能對抗牠們的新生命。'),
+  M('先從抓到你的第一隻開始吧。出發！')];
+const CH=[
+ {t:'第一份樣本',b:'捕捉 1 隻生物。',r:15,goal:()=>[S.stats.caught,1],clear:[M('第一份樣本！好好保管，牠的基因會成為我們的基礎。'),M('接下來多抓幾隻，我想確認裂隙帶來了哪些種類。')]},
+ {t:'裂隙的低語',b:'累計捕捉 5 隻生物。',r:20,goal:()=>[S.stats.caught,5],clear:[M('五份樣本到手。奇怪……每一隻身上都帶著別種屬性的殘留痕跡，像是被什麼東西「拆開」過。'),M('也許牠們本來就是融合體。試試看——把兩隻融合起來。')]},
+ {t:'基因之手',b:'完成 1 次融合。',r:30,goal:()=>[S.fuseCount,1],clear:[M('成功了！融合出的新生命擁有三種屬性，抗性也跟著疊加。這就是我們對抗裂隙的武器。'),M('但別大意。裂隙深處有三位「守門者」在餵養它。我們先從最弱的 Alpha 查起——不過在那之前，多織幾隻融合體吧。')]},
+ {t:'織造者',b:'累計融合 3 隻。',r:40,goal:()=>[S.fuseCount,3],clear:[M('三隻融合體了，你已經是個像樣的基因織造者。'),M('觀測站每看到你融合滿三隻，就會批准一輪額外的守門者討伐——Lv10、Lv20、Lv30 都各有一次。')]},
+ {t:'第一位守門者',b:'完成 1 次 Lv10 團體戰（擊倒 Alpha）。',r:60,goal:()=>[S.stats.raidWins[10],1],clear:[N('Alpha 的身影在光裡崩散，裂隙的嗡鳴弱了一瞬。'),M('Alpha 只是看門的，牠守著更深的東西。下一步，我們需要完整的基因譜——六種屬性，一種都不能少。')]},
+ {t:'完整的基因譜',b:'收藏中涵蓋全部 6 種屬性（爪、翼、殼、炎、潮、林）。',r:60,goal:()=>[ownedTypes(),6],clear:[M('六種屬性齊備！這正是封印需要的鑰匙。'),M('現在，去找 Elder。牠會吞掉不夠強韌的基因——帶上最好的隊伍。')]},
+ {t:'長者的試煉',b:'完成 1 次 Lv20 團體戰（擊倒 Elder）。',r:100,goal:()=>[S.stats.raidWins[20],1],clear:[N('Elder 低下頭顱，吞噬的基因化成光點散入夜空。'),M('只剩最後一位了。「原初者」Primal——裂隙就是從牠身上裂開的。')]},
+ {t:'原初者',b:'完成 1 次 Lv30 團體戰（擊倒 Primal）。',r:200,goal:()=>[S.stats.raidWins[30],1],clear:[N('Primal 發出最後一聲長嘯。天空那道看不見的縫，開始一寸一寸地收攏。'),M('封印……完成了。謝謝你，守望者。'),M('但裂隙只是閉上了一隻眼，世界還有許多生物等著被記錄。成就還沒集完呢——去吧。')]}];
+const RANK=['採樣員','採樣員','採樣員','研究員','研究員','基因工程師','基因工程師','首席研究員','守望者'];
+const ACH=[
+ {n:'初試身手',d:'捕捉 1 隻生物',r:5,p:()=>[S.stats.caught,1]},
+ {n:'收藏家',d:'同時擁有 10 隻生物',r:10,p:()=>[S.mons.length,10]},
+ {n:'圖鑑狂人',d:'累計捕捉 30 隻',r:30,p:()=>[S.stats.caught,30]},
+ {n:'採集達人',d:'採集 DNA 20 次',r:15,p:()=>[S.stats.harvest,20]},
+ {n:'基因學徒',d:'完成 1 次融合',r:10,p:()=>[S.fuseCount,1]},
+ {n:'基因工程師',d:'累計融合 5 隻',r:20,p:()=>[S.fuseCount,5]},
+ {n:'基因大師',d:'累計融合 15 隻',r:50,p:()=>[S.fuseCount,15]},
+ {n:'命運之手',d:'一次融合中，三個屬性全部自選命中',r:30,p:()=>[S.stats.perfect,1]},
+ {n:'覺醒者',d:'完成 1 次屬性覺醒',r:15,p:()=>[S.stats.awakened,1]},
+ {n:'六色齊聚',d:'收藏涵蓋全部 6 種屬性',r:40,p:()=>[ownedTypes(),6]},
+ {n:'融合體獵人',d:'捕捉 1 隻野生的已融合生物',r:30,p:()=>[S.stats.wildHyb,1]},
+ {n:'常勝軍',d:'對戰勝利 10 次',r:20,p:()=>[S.stats.fightWins,10]},
+ {n:'精英訓練',d:'讓任一生物升到 Lv15',r:20,p:()=>[maxLv(),15]},
+ {n:'屠門者',d:'擊倒 Alpha（Lv10 團體戰）',r:30,p:()=>[S.stats.raidWins[10],1]},
+ {n:'長者終結',d:'擊倒 Elder（Lv20 團體戰）',r:60,p:()=>[S.stats.raidWins[20],1]},
+ {n:'封印者',d:'擊倒 Primal（Lv30 團體戰）',r:100,p:()=>[S.stats.raidWins[30],1]},
+ {n:'傳說誕生',d:'讓任一生物升到 Lv30',r:50,p:()=>[maxLv(),30]}];
+function checkProgress(){
+  const got=[];
+  ACH.forEach(a=>{const [c,m]=a.p();if(!S.ach[a.n]&&c>=m){S.ach[a.n]=1;S.dna+=a.r;got.push(a.n)}});
+  if(got.length)say('🏆 成就解鎖：'+got.join('、'));
+  let ch;
+  while((ch=CH[S.story.ch])&&ch.goal()[0]>=ch.goal()[1]){
+    S.story.ch++;S.dna+=ch.r;
+    storyQ.push({title:`第 ${S.story.ch} 章完成｜${ch.t}`,pages:ch.clear,reward:ch.r});
+  }
+  save();hud();
+  if(storyQ.length&&!modal.classList.contains('on'))flushStory();
+}
+function flushStory(){
+  const q=storyQ.shift();if(!q)return;let i=0;
+  const show=()=>{const p=q.pages[i],last=i===q.pages.length-1;
+    card.innerHTML=`<div class="story"><div class="dim2">${q.title}</div><p><b class="who">${p.w}</b><br>${p.t}</p>${last&&q.reward?`<div class="hint">🎁 獲得 ${q.reward} DNA</div>`:''}</div><div class="acts"><button class="btn" id="nx">${last?(q.btn||'繼續'):'下一頁'}</button></div>`;
+    modal.classList.add('on');
+    $('#nx').onclick=()=>{if(last){if(q.then)q.then();else closeM()}else{i++;show()}}};
+  show();
+}
+function showHelp(){
+  const ch=CH[S.story.ch],g=ch&&ch.goal();
+  card.innerHTML=`<h3>操作方法</h3><ul class="howto">
+   <li><b>🗺 探索</b>：允許定位後，附近會出現生物；走到 60 公尺內，點地圖上的生物或到「附近」按「遭遇」。桌機請勾選上方「模擬移動」，再點地圖移動。</li>
+   <li><b>🎯 捕捉</b>：在綠色區間內按「投球」。先按「採集 DNA」可得 DNA。球會自動補充。已融合的野生生物更難抓。</li>
+   <li><b>📦 收藏</b>：升級（消耗 DNA）、下載 SVG 圖像；只有 1～2 種屬性的生物可「覺醒」補滿 3 種。</li>
+   <li><b>🧬 融合</b>：點選 2 隻 → 自選 3 種屬性 → 最多 3 抽，抽中鎖定，沒中的位置隨機。每融合 3 隻，Lv10 / 20 / 30 團體戰各 +1 次。</li>
+   <li><b>⚔ 對戰</b>：每個屬性是一招，看按鈕上的倍率選招。屬性有相剋，多屬性的倍率會相乘。</li>
+   <li><b>👥 團體戰</b>：帶 4 種不同的生物打每日 Boss，Lv10 / 20 / 30 三種難度，勝利得該等級的三屬性生物。</li>
+   <li><b>📖 故事</b>：主線章節與成就都在這裡，完成會獲得 DNA。</li></ul>
+   ${ch?`<div class="c2"><b>目前目標｜${ch.t}</b><br><small>${ch.b}（${g[0]}/${g[1]}）</small></div>`:'<div class="c2">主線已完成，繼續解鎖成就吧！</div>'}
+   <div class="acts"><button class="btn" id="ok">開始冒險</button></div>`;
+  modal.classList.add('on');$('#ok').onclick=closeM;
+}
+$('#help').onclick=showHelp;
+function renderStory(B){
+  const ch=CH[S.story.ch],done=S.story.ch,n=ACH.filter(a=>S.ach[a.n]).length,g=ch&&ch.goal();
+  B.innerHTML=`<div class="hint">稱號：<b class="who">${RANK[done]}</b>　主線 ${done}/${CH.length} 章</div>`+
+   (ch?`<div class="c2"><b>第 ${done+1} 章｜${ch.t}</b><div class="dim2">${ch.b}</div><div class="hp"><i style="width:${Math.min(1,g[0]/g[1])*100}%"></i></div><small>進度 ${Math.min(g[0],g[1])}/${g[1]}　獎勵 ${ch.r} DNA</small></div>`:'<div class="c2">🌅 裂隙已封印。你是 Helix 觀測站的「守望者」。繼續解鎖成就吧！</div>')+
+   (done?`<div class="hint"><b>已完成章節（點擊回顧劇情）</b></div>`+CH.slice(0,done).map((c,i)=>`<div class="row pk" data-rc="${i}"><div class="i">✅ 第 ${i+1} 章｜${c.t}</div></div>`).join(''):'')+
+   `<div class="hint"><b>成就 ${n}/${ACH.length}</b></div>`+
+   ACH.map(a=>{const [c,m]=a.p(),u=S.ach[a.n];return `<div class="row"><span class="e">${u?'🏆':'🔒'}</span><div class="i ${u?'hy':''}">${a.n}<br><small class="dim2">${a.d}${u?'':`（${Math.min(c,m)}/${m}）`}・獎勵 ${a.r} DNA</small></div></div>`}).join('');
+  B.querySelectorAll('[data-rc]').forEach(r=>r.onclick=()=>{const c=CH[+r.dataset.rc];storyQ.push({title:`回顧｜${c.t}`,pages:c.clear});flushStory()});
+}
 render();
+if(!S.story.prologue){storyQ.push({title:'序章｜裂隙',pages:PROLOGUE,btn:'開始冒險',then:()=>{S.story.prologue=1;save();showHelp()}});flushStory()}else showHelp();
+checkProgress();
 </script>
 </body>
 </html>
